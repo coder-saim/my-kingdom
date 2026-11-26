@@ -197,6 +197,10 @@
   /* Dark mode → show sun (action: go light) */
   [data-theme='dark'] .icon-btn .sun  { opacity: 1; transform: rotate(0deg) scale(1); }
   [data-theme='dark'] .icon-btn .moon { opacity: 0; transform: rotate(90deg) scale(.4); }
+  .icon-btn .sound-off { opacity: 0; transform: scale(.4); }
+  .icon-btn[aria-pressed='false'] .sound-on { opacity: 0; transform: scale(.4); }
+  .icon-btn[aria-pressed='false'] .sound-off { opacity: 1; transform: scale(1); }
+  .topbar-actions { display: flex; align-items: center; gap: 8px; }
 
   /* ------------------------------------------------------------
      Stage / tap button
@@ -469,17 +473,23 @@
   <div class="app">
     <header class="topbar">
       <h1 class="title"><span class="dot" aria-hidden="true"></span>Tap Counter</h1>
-      <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to dark mode">
-        <svg class="icon sun" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="4.2"/>
-          <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>
-        </svg>
-        <svg class="icon moon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M20.5 13.2A8.5 8.5 0 0 1 10.8 3.5a8.5 8.5 0 1 0 9.7 9.7Z"/>
-        </svg>
-      </button>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to dark mode">
+          <svg class="icon sun" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.2"/>
+            <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>
+          </svg>
+          <svg class="icon moon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 13.2A8.5 8.5 0 0 1 10.8 3.5a8.5 8.5 0 1 0 9.7 9.7Z"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="soundToggle" type="button" aria-label="Turn sound off" aria-pressed="true">
+          <svg class="icon sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+          <svg class="icon sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 5 6m0-6-5 6"/></svg>
+        </button>
+      </div>
     </header>
 
     <main class="stage">
@@ -529,11 +539,13 @@
     var tapBtn       = document.getElementById('tapButton');
     var ring         = document.getElementById('progressRing');
     var themeToggle  = document.getElementById('themeToggle');
+    var soundToggle  = document.getElementById('soundToggle');
     var undoBtn      = document.getElementById('undoBtn');
     var resetBtn     = document.getElementById('resetBtn');
     var themeMeta    = document.querySelector('meta[name="theme-color"]');
 
     var THEME_KEY    = 'tapcounter:theme';
+    var SOUND_KEY    = 'tapcounter:sound';
     var STATE_KEY    = 'tapcounter:state';
     var MAX_HISTORY  = 50;
     var MILESTONE    = 100;
@@ -545,6 +557,26 @@
     var history  = [];
     var popAnim  = null;
     var saveTimer = null;
+    var tapSound = new Audio('tap_sound.mp3');
+    var soundEnabled = true;
+
+    try { soundEnabled = localStorage.getItem(SOUND_KEY) !== 'off'; } catch (e) { /* storage unavailable — use default */ }
+
+    function syncSound() {
+      var label = soundEnabled ? 'Turn sound off' : 'Turn sound on';
+      soundToggle.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+      soundToggle.setAttribute('aria-label', label);
+      soundToggle.setAttribute('title', label);
+    }
+
+    function playTapSound() {
+      if (!soundEnabled) return;
+      tapSound.currentTime = 0;
+      var playback = tapSound.play();
+      if (playback && playback.catch) playback.catch(function (error) {
+        console.warn('Unable to play tap sound.', error);
+      });
+    }
 
     /* ------------------------------------------------------------
        Persistence
@@ -629,6 +661,7 @@
     function increment() {
       pushHistory(count);
       count += 1;
+      playTapSound();
       render({ animate: true });
       vibrate(8);
       if (count % MILESTONE === 0) celebrate();
@@ -779,6 +812,11 @@
 
     undoBtn.addEventListener('click', undo);
     resetBtn.addEventListener('click', reset);
+    soundToggle.addEventListener('click', function () {
+      soundEnabled = !soundEnabled;
+      try { localStorage.setItem(SOUND_KEY, soundEnabled ? 'on' : 'off'); } catch (e) { /* storage unavailable — keep current setting */ }
+      syncSound();
+    });
 
     window.addEventListener('pagehide', writeState);
     document.addEventListener('visibilitychange', function () {
@@ -790,6 +828,7 @@
        ------------------------------------------------------------ */
     readState();
     initTheme();
+    syncSound();
     render({ animate: false });
   })();
   </script>

@@ -72,6 +72,8 @@
     .icon-button { width:43px; height:43px; border-radius:14px; display:grid; place-items:center; border:1px solid var(--line); background:var(--surface); color:var(--text); cursor:pointer; transition:transform .18s ease, background .2s ease, border-color .2s ease; }
     .icon-button:hover { transform:translateY(-2px); background:var(--surface-solid); }
     .icon-button svg { width:19px; height:19px; }
+    .sound-button .sound-off, .sound-button[aria-pressed="false"] .sound-on { display:none; }
+    .sound-button[aria-pressed="false"] .sound-off { display:block; }
     .theme-label { color:var(--muted); font-size:13px; font-weight:600; }
     .eyebrow { color:var(--accent); font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:1.8px; }
     .page-heading { margin:0; font-size:clamp(28px,4vw,39px); letter-spacing:-1.6px; line-height:1.13; font-weight:800; }
@@ -215,6 +217,10 @@
         <button class="icon-button" id="themeToggle" aria-label="Switch to dark mode" title="Switch theme">
           <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/></svg>
         </button>
+        <button class="icon-button sound-button" id="soundToggle" type="button" aria-label="Turn sound off" aria-pressed="true" title="Turn sound off">
+          <svg class="sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+          <svg class="sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 5 6m0-6-5 6"/></svg>
+        </button>
       </div>
     </header>
 
@@ -333,11 +339,13 @@
       const tapButton = $('#tapButton');
       const toast = $('#toast');
       const themeToggle = $('#themeToggle');
+      const soundToggle = $('#soundToggle');
       const themeIcon = $('#themeIcon');
       const themeLabel = $('#themeLabel');
       const goalModalBackdrop = $('#goalModalBackdrop');
       const goalInput = $('#goalInput');
       const STORAGE_KEY = 'taply-counter-v1';
+      const SOUND_KEY = 'tapcounter:sound';
       const MOON_ICON = '<path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/>';
       const SUN_ICON = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>';
       let toastTimeout;
@@ -348,6 +356,25 @@
       let sessionStartedAt = Date.now();
       let currentTheme = 'light';
       let history = [];
+      let soundEnabled = true;
+      const tapSound = new Audio('tap_sound.mp3');
+
+      try {
+        soundEnabled = localStorage.getItem(SOUND_KEY) !== 'off';
+      } catch (_) { /* Keep sound enabled when storage is unavailable. */ }
+
+      function syncSound() {
+        const label = soundEnabled ? 'Turn sound off' : 'Turn sound on';
+        soundToggle.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+        soundToggle.setAttribute('aria-label', label);
+        soundToggle.setAttribute('title', label);
+      }
+      function playTapSound() {
+        if (!soundEnabled) return;
+        tapSound.currentTime = 0;
+        const playback = tapSound.play();
+        if (playback && playback.catch) playback.catch((error) => console.warn('Unable to play tap sound.', error));
+      }
 
       function readSavedState() {
         try {
@@ -444,7 +471,7 @@
         animateCount();
         if (celebrate && previous < goal && count >= goal) notify('Goal reached!');
       }
-      function tap() { if (count >= 1_000_000_000) { notify('You reached the maximum count.'); return; } setCount(count + 1); }
+      function tap() { if (count >= 1_000_000_000) { notify('You reached the maximum count.'); return; } playTapSound(); setCount(count + 1); }
       function decrement() { if (count <= 0) { notify('Your count is already at zero.'); return; } setCount(count - 1); }
       function undo() {
         if (!history.length) { notify('Nothing to undo yet.'); return; }
@@ -476,6 +503,7 @@
 
       readSavedState();
       applyTheme(currentTheme);
+      syncSound();
       render();
 
       tapButton.addEventListener('click', tap);
@@ -484,6 +512,13 @@
       $('#resetButton').addEventListener('click', reset);
       $('#clearButton').addEventListener('click', clearAll);
       themeToggle.addEventListener('click', () => applyTheme(currentTheme === 'light' ? 'dark' : 'light'));
+      soundToggle.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        try {
+          localStorage.setItem(SOUND_KEY, soundEnabled ? 'on' : 'off');
+        } catch (_) { /* Keep the setting for this page session. */ }
+        syncSound();
+      });
       $('#editGoalButton').addEventListener('click', openGoalModal);
       $('#cancelGoalButton').addEventListener('click', closeGoalModal);
       goalModalBackdrop.addEventListener('click', (event) => { if (event.target === goalModalBackdrop) closeGoalModal(); });
