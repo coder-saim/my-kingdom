@@ -392,6 +392,7 @@
 </div> -->
 
 <script src="counter-fireworks.js"></script>
+<script src="counter-confetti.js"></script>
 <script>
 (function () {
   var KEY = "tapcounter:v1", THEME_KEY = "tapcounter:theme", SOUND_KEY = "tapcounter:sound";
@@ -486,7 +487,8 @@
     render(); bump();
     var rect = els.tap.getBoundingClientRect();
     ripple(x == null ? rect.width / 2 : x - rect.left, y == null ? rect.height / 2 : y - rect.top);
-    if ([33, 66, 99, 100].indexOf(state.count) !== -1) window.launchCounterFireworks();
+    if (state.count === 100) window.launchCounterConfetti();
+    else if ([33, 66, 99].indexOf(state.count) !== -1) window.launchCounterFireworks();
     if (state.target && state.count % state.target === 0) celebrate(); else buzz(8);
   }
   function undo() {

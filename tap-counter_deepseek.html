@@ -529,6 +529,7 @@
   </div>
 
   <script src="counter-fireworks.js"></script>
+  <script src="counter-confetti.js"></script>
   <script>
   (function () {
     'use strict';
@@ -670,7 +671,8 @@
       playTapSound();
       render({ animate: true });
       vibrate(8);
-      if ([33, 66, 99, 100].indexOf(count) !== -1) window.launchCounterFireworks();
+      if (count === 100) window.launchCounterConfetti();
+      else if ([33, 66, 99].indexOf(count) !== -1) window.launchCounterFireworks();
       if (count % MILESTONE === 0) celebrate();
     }
 

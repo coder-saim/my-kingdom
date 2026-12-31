@@ -332,6 +332,7 @@
   </div>
 
   <script src="counter-fireworks.js"></script>
+  <script src="counter-confetti.js"></script>
   <script>
     (() => {
       'use strict';
@@ -476,7 +477,10 @@
         render();
         animateCount();
         if (celebrate && previous < goal && count >= goal) notify('Goal reached!');
-        if (count > previous && [33, 66, 99, 100].indexOf(count) !== -1) window.launchCounterFireworks();
+        if (count > previous) {
+          if (count === 100) window.launchCounterConfetti();
+          else if ([33, 66, 99].indexOf(count) !== -1) window.launchCounterFireworks();
+        }
       }
       function tap() { if (count >= 1_000_000_000) { notify('You reached the maximum count.'); return; } playTapSound(); setCount(count + 1); }
       function decrement() { if (count <= 0) { notify('Your count is already at zero.'); return; } setCount(count - 1); }
