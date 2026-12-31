@@ -527,6 +527,7 @@
     </footer>
   </div>
 
+  <script src="counter-fireworks.js"></script>
   <script>
   (function () {
     'use strict';
@@ -557,7 +558,9 @@
     var history  = [];
     var popAnim  = null;
     var saveTimer = null;
-    var tapSound = new Audio('tap_sound.mp3');
+    var tapSounds = [new Audio('tap_sound.mp3'), new Audio('tap_sound.mp3'), new Audio('tap_sound.mp3'), new Audio('tap_sound.mp3')];
+    var nextTapSound = 0;
+    tapSounds.forEach(function (sound) { sound.preload = 'auto'; });
     var soundEnabled = true;
 
     try { soundEnabled = localStorage.getItem(SOUND_KEY) !== 'off'; } catch (e) { /* storage unavailable — use default */ }
@@ -571,8 +574,10 @@
 
     function playTapSound() {
       if (!soundEnabled) return;
-      tapSound.currentTime = 0;
-      var playback = tapSound.play();
+      var sound = tapSounds[nextTapSound];
+      nextTapSound = (nextTapSound + 1) % tapSounds.length;
+      sound.currentTime = 0;
+      var playback = sound.play();
       if (playback && playback.catch) playback.catch(function (error) {
         console.warn('Unable to play tap sound.', error);
       });
@@ -664,6 +669,7 @@
       playTapSound();
       render({ animate: true });
       vibrate(8);
+      if ([33, 66, 99, 100].indexOf(count) !== -1) window.launchCounterFireworks();
       if (count % MILESTONE === 0) celebrate();
     }
 

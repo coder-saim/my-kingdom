@@ -330,6 +330,7 @@
     </section>
   </div>
 
+  <script src="counter-fireworks.js"></script>
   <script>
     (() => {
       'use strict';
@@ -357,7 +358,9 @@
       let currentTheme = 'light';
       let history = [];
       let soundEnabled = true;
-      const tapSound = new Audio('tap_sound.mp3');
+      const tapSounds = [new Audio('tap_sound.mp3'), new Audio('tap_sound.mp3'), new Audio('tap_sound.mp3'), new Audio('tap_sound.mp3')];
+      let nextTapSound = 0;
+      tapSounds.forEach((sound) => { sound.preload = 'auto'; });
 
       try {
         soundEnabled = localStorage.getItem(SOUND_KEY) !== 'off';
@@ -371,8 +374,10 @@
       }
       function playTapSound() {
         if (!soundEnabled) return;
-        tapSound.currentTime = 0;
-        const playback = tapSound.play();
+        const sound = tapSounds[nextTapSound];
+        nextTapSound = (nextTapSound + 1) % tapSounds.length;
+        sound.currentTime = 0;
+        const playback = sound.play();
         if (playback && playback.catch) playback.catch((error) => console.warn('Unable to play tap sound.', error));
       }
 
@@ -470,6 +475,7 @@
         render();
         animateCount();
         if (celebrate && previous < goal && count >= goal) notify('Goal reached!');
+        if (count > previous && [33, 66, 99, 100].indexOf(count) !== -1) window.launchCounterFireworks();
       }
       function tap() { if (count >= 1_000_000_000) { notify('You reached the maximum count.'); return; } playTapSound(); setCount(count + 1); }
       function decrement() { if (count <= 0) { notify('Your count is already at zero.'); return; } setCount(count - 1); }

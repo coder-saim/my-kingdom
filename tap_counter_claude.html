@@ -390,6 +390,7 @@
   <button type="button" id="toast-act">Undo</button>
 </div> -->
 
+<script src="counter-fireworks.js"></script>
 <script>
 (function () {
   var KEY = "tapcounter:v1", THEME_KEY = "tapcounter:theme", SOUND_KEY = "tapcounter:sound";
@@ -400,7 +401,9 @@
     undo: $("undo"), reset: $("reset"), chips: $("chips"), theme: $("theme"), sound: $("soundToggle"),
     // toast: $("toast"), toastMsg: $("toast-msg"), toastAct: $("toast-act")
   };
-  var tapSound = new Audio("tap_sound.mp3");
+  var tapSounds = [new Audio("tap_sound.mp3"), new Audio("tap_sound.mp3"), new Audio("tap_sound.mp3"), new Audio("tap_sound.mp3")];
+  var nextTapSound = 0;
+  tapSounds.forEach(function (sound) { sound.preload = "auto"; });
   var soundEnabled = load(SOUND_KEY) !== "off";
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -468,8 +471,10 @@
   /* ---------- actions ---------- */
   function playTapSound() {
     if (!soundEnabled) return;
-    tapSound.currentTime = 0;
-    var playback = tapSound.play();
+    var sound = tapSounds[nextTapSound];
+    nextTapSound = (nextTapSound + 1) % tapSounds.length;
+    sound.currentTime = 0;
+    var playback = sound.play();
     if (playback && playback.catch) playback.catch(function (error) {
       console.warn("Unable to play tap sound.", error);
     });
@@ -480,6 +485,7 @@
     render(); bump();
     var rect = els.tap.getBoundingClientRect();
     ripple(x == null ? rect.width / 2 : x - rect.left, y == null ? rect.height / 2 : y - rect.top);
+    if ([33, 66, 99, 100].indexOf(state.count) !== -1) window.launchCounterFireworks();
     if (state.target && state.count % state.target === 0) celebrate(); else buzz(8);
   }
   function undo() {
