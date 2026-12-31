@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Midnight Fireworks</title>
+<meta name="claude:search" content="An interactive fireworks show over a night city and water. Click the sky to launch shells, pick burst shapes and colors, write messages in sparks, and play a grand finale with sound. It has a New Year countdown.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--ink:#eef1ff;--dim:#9aa3c7;--panel:rgba(14,18,42,.82);--line:rgba(255,255,255,.14);--gold:#ffc857}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#03040c;color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#fx{touch-action:none;cursor:crosshair}
+</style>
+<canvas id="bg"></canvas>
+<canvas id="fx" aria-label="Night sky. Click or tap to launch a firework."></canvas>
+
+<style>
+#top{position:fixed;left:0;right:0;top:0;padding:calc(12px + env(safe-area-inset-top)) 12px 0;text-align:center;pointer-events:none;text-shadow:0 2px 8px #000}
+#label{color:var(--dim);font-size:12px;letter-spacing:.2em;text-transform:uppercase}
+#clock{font-size:clamp(24px,6vw,40px);font-weight:700;font-variant-numeric:tabular-nums;color:var(--gold)}
+#hint{color:var(--dim);font-size:12px}
+#banner{position:fixed;left:0;right:0;top:36%;text-align:center;pointer-events:none;font-weight:800;font-size:clamp(44px,13vw,140px);line-height:1.05;color:#fff;text-shadow:0 0 18px #ffc857,0 0 50px #ff5e7e;opacity:0;transform:scale(.7);transition:.6s}
+#banner.on{opacity:1;transform:scale(1)}
+</style>
+<header id="top">
+  <div id="label">Countdown</div>
+  <div id="clock"></div>
+  <div id="hint">Tap the sky to aim a shell</div>
+</header>
+<div id="banner" aria-live="polite"></div>
+
+<style>
+#dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));width:min(620px,calc(100% - 16px));display:flex;flex-direction:column;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center}
+button{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button[aria-pressed=true]{background:var(--gold);color:#1a1200;border-color:var(--gold)}
+#launch{background:linear-gradient(135deg,#ff5e7e,#ffb347);color:#1b0610;border:0;font-weight:700;font-size:16px;padding:11px 26px;box-shadow:0 0 22px rgba(255,110,110,.55)}
+#launch:active{transform:scale(.95)}
+#settings{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;max-height:48vh;overflow:auto}
+#settings[hidden]{display:none}
+#settings label{display:flex;flex-direction:column;gap:3px;color:var(--dim);font-size:12px}
+.wide{grid-column:1/-1}
+select,input[type=text]{background:#0b0f26;border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:var(--ink);min-width:0}
+input[type=range]{accent-color:var(--gold);width:100%}
+.sw{width:30px;height:30px;padding:0;border:2px solid var(--line)}
+.sw[aria-pressed=true]{border-color:#fff;box-shadow:0 0 10px #fff}
+#msg{flex:1}
+</style>
+<div id="dock">
+  <div id="settings" hidden>
+    <label>Burst shape<select id="type"></select></label>
+    <label>Burst size<input id="size" type="range" min="0.5" max="1.7" step="0.1" value="1"></label>
+    <label>Wind<input id="wind" type="range" min="-1" max="1" step="0.1" value="0"></label>
+    <label>Gravity<input id="grav" type="range" min="0.3" max="2" step="0.1" value="1"></label>
+    <label>Time speed (left is slow motion)<input id="speed" type="range" min="0.2" max="1.5" step="0.1" value="1"></label>
+    <div class="row" id="swatches" aria-label="Color"></div>
+    <div class="row wide">
+      <input id="msg" type="text" maxlength="24" placeholder="Write a name or wish" aria-label="Message to write in the sky">
+      <button id="write">Write in sky</button>
+    </div>
+    <div class="row wide">
+      <button id="sound" aria-pressed="true">Sound</button>
+      <button id="pause" aria-pressed="false">Pause</button>
+      <button id="clear">Clear sky</button>
+      <button id="full">Full screen</button>
+    </div>
+  </div>
+  <div class="row">
+    <button id="launch">🚀 Launch firework</button>
+    <button id="finale">Grand finale</button>
+    <button id="auto" aria-pressed="false">Auto show</button>
+    <button id="preview">10s countdown</button>
+    <button id="gear" aria-expanded="false">Settings</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const bg = $('bg'), fx = $('fx'), bctx = bg.getContext('2d'), ctx = fx.getContext('2d');
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = list => list[Math.random() * list.length | 0];
+const TAU = Math.PI * 2;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+/* ---------- settings ---------- */
+const TYPES = { random:'Surprise me', peony:'Peony', chrys:'Chrysanthemum', willow:'Golden willow', palm:'Palm tree',
+  ring:'Double ring', heart:'Heart', star:'Star', crackle:'Crackle', strobe:'Strobe', cross:'Splitting stars' };
+const HUES = [null, 0, 32, 48, 130, 195, 265, 320];   // null = random
+let hueChoice = null, auto = false, paused = false, soundOn = true;
+
+for (const [value, text] of Object.entries(TYPES)) $('type').add(new Option(text, value));
+HUES.forEach((h, i) => {
+  const b = document.createElement('button');
+  b.className = 'sw';
+  b.title = b.ariaLabel = h === null ? 'Random colors' : 'Color ' + i;
+  b.style.background = h === null ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : `hsl(${h} 100% 60%)`;
+  b.setAttribute('aria-pressed', h === null);
+  b.onclick = () => {
+    hueChoice = h;
+    document.querySelectorAll('.sw').forEach(s => s.setAttribute('aria-pressed', s === b));
+  };
+  $('swatches').append(b);
+});
+
+/* ---------- scene ---------- */
+let W, H, horizon, dpr, stars = [], sky;
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; horizon = H * 0.8;
+  for (const c of [bg, fx]) { c.width = W * dpr; c.height = H * dpr; }
+  bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  stars = Array.from({length: Math.round(W * H / 5000)}, () =>
+    ({x: rand(0, W), y: rand(0, horizon * 0.9), r: rand(0.3, 1.3), p: rand(0, TAU)}));
+  buildSky();
+}
+
+// Static layer (gradient, moon, skyline) drawn once
+function buildSky() {
+  sky = document.createElement('canvas');
+  sky.width = W * dpr; sky.height = H * dpr;
+  const c = sky.getContext('2d');
+  c.scale(dpr, dpr);
+  const g = c.createLinearGradient(0, 0, 0, horizon);
+  g.addColorStop(0, '#02030a'); g.addColorStop(0.7, '#0a1033'); g.addColorStop(1, '#2a1c4a');
+  c.fillStyle = g; c.fillRect(0, 0, W, horizon);
+  const w = c.createLinearGradient(0, horizon, 0, H);
+  w.addColorStop(0, '#0b0f2a'); w.addColorStop(1, '#02030a');
+  c.fillStyle = w; c.fillRect(0, horizon, W, H - horizon);
+  c.fillStyle = '#f4f0d8'; c.shadowColor = '#f4f0d8'; c.shadowBlur = 25;
+  c.beginPath(); c.arc(W * 0.86, H * 0.17, Math.min(W, H) * 0.028, 0, TAU); c.fill();
+  c.shadowBlur = 0;
+  for (let x = -5; x < W;) {
+    const bw = rand(22, 60), bh = rand(0.03, 0.13) * H;
+    c.fillStyle = '#05060f';
+    c.fillRect(x, horizon - bh, bw, bh);
+    for (let wy = horizon - bh + 6; wy < horizon - 6; wy += 9)
+      for (let wx = x + 5; wx < x + bw - 6; wx += 8)
+        if (Math.random() < 0.18) { c.fillStyle = `rgba(255,${rand(180,230)|0},110,.75)`; c.fillRect(wx, wy, 3, 4); }
+    x += bw + rand(0, 5);
+  }
+}
+
+/* ---------- sound (synthesised, no files) ---------- */
+let audio, master, noise;
+function wakeAudio() {
+  if (!soundOn) return;
+  try {
+    if (!audio) {
+      audio = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = audio.createDynamicsCompressor();
+      master = audio.createGain(); master.gain.value = 0.7;
+      master.connect(comp); comp.connect(audio.destination);
+      noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (audio.state === 'suspended') audio.resume();
+  } catch (e) { audio = null; }
+}
+let voices = 0;
+function play(node, gain, start, dur, peak) {
+  if (voices > 40) return;
+  voices++;
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  node.onended = () => voices--;
+  node.start(start); node.stop(start + dur);
+}
+function burstNoise(type, freq, delay, dur, peak) {
+  if (!audio || !soundOn) return;
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  s.buffer = noise; f.type = type; f.frequency.value = freq;
+  s.connect(f); f.connect(g); g.connect(master);
+  play(s, g, audio.currentTime + delay, dur, peak);
+}
+function tone(from, to, delay, dur, peak) {
+  if (!audio || !soundOn) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  o.connect(g); g.connect(master);
+  play(o, g, t, dur, peak);
+}
+const boom = size => { burstNoise('lowpass', rand(500, 900), 0.08, 1.4, 0.7 * size); tone(110, 35, 0.08, 0.5, 0.5); };
+const crackleSound = () => { for (let i = 0; i < 14; i++) burstNoise('highpass', 2500, rand(0.5, 1.6), 0.04, rand(0.08, 0.25)); };
+
+/* ---------- fireworks ---------- */
+let rockets = [], sparks = [], smoke = [], glows = [], queue = [], simTime = 0;
+const gravity = () => 0.045 * +$('grav').value;
+const windForce = () => +$('wind').value * 0.025;
+
+function spark(o) {
+  if (sparks.length > 7000) return;
+  sparks.push(Object.assign({vx:0, vy:0, hue:45, sat:100, light:65, life:60, age:0, drag:0.955, g:1, w:2}, o));
+}
+
+function launch(tx, ty, opts = {}) {
+  tx = tx ?? rand(W * 0.15, W * 0.85);
+  ty = Math.min(ty ?? rand(H * 0.14, H * 0.45), horizon - 60);
+  const sx = opts.text ? tx : tx + rand(-W * 0.08, W * 0.08);
+  const rise = 0.17, vy = Math.sqrt(2 * rise * (horizon - ty)), frames = vy / rise;
+  const chosen = $('type').value;
+  rockets.push({
+    x: sx, y: horizon, vx: (tx - sx) / frames, vy: -vy, g: rise,
+    hue: hueChoice ?? rand(0, 360),
+    type: opts.type || (chosen === 'random' ? pick(Object.keys(TYPES).slice(1)) : chosen),
+    text: opts.text
+  });
+  tone(rand(500, 700), rand(1300, 1800), 0, 0.7, 0.035);
+}
+
+function explode(r) {
+  if (r.text) return writeText(r);
+  const {x, y, type} = r;
+  const hue = r.hue, alt = (hue + pick([40, 120, 180, 320])) % 360;
+  const R = Math.min(W, H * 1.1) * 0.21 * +$('size').value * rand(0.85, 1.15);
+  const speed = (radius, drag) => radius * (1 - drag);
+  // Random points on a sphere, flattened to 2D: gives a real shell its dense rim
+  const sphere = (n, o) => {
+    for (let i = 0; i < n; i++) {
+      const z = rand(-1, 1), a = rand(0, TAU), k = Math.sqrt(1 - z * z);
+      const v = speed(R, o.drag || 0.955) * rand(0.9, 1.05);
+      spark({x, y, vx: Math.cos(a) * k * v, vy: Math.sin(a) * k * v, hue, life: rand(60, 90), ...o});
+    }
+  };
+  // Outline shapes: every point keeps its direction, so the shape holds as it grows
+  const shape = points => points.forEach(([px, py], i) => {
+    const v = speed(R, 0.94);
+    spark({x, y, vx: px * v, vy: py * v, drag: 0.94, g: 0.35, hue: i % 2 ? hue : (hue + 15) % 360, life: rand(80, 95), w: 2.6});
+  });
+
+  switch (type) {
+    case 'peony': sphere(220, {}); sphere(60, {hue: alt, drag: 0.935}); break;
+    case 'chrys': sphere(240, {life: 100, glitter: 0.12, drag: 0.96}); break;
+    case 'willow': sphere(170, {hue: 42, sat: 90, drag: 0.968, g: 0.85, life: 170, glitter: 0.18, w: 1.6}); break;
+    case 'palm':
+      for (let i = 0; i < 11; i++) {
+        const a = i / 11 * TAU + rand(-0.1, 0.1), v = speed(R, 0.958) * rand(0.9, 1.1);
+        spark({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, hue: 38, drag: 0.958, g: 1.1, life: 100, w: 4.5, glitter: 0.9});
+      }
+      sphere(50, {hue: alt, drag: 0.93});
+      break;
+    case 'ring': {
+      const tilt = rand(0.35, 0.8), rot = rand(0, TAU);
+      for (const [n, scale, h] of [[90, 1.1, hue], [55, 0.6, alt]])
+        for (let i = 0; i < n; i++) {
+          const a = i / n * TAU, v = speed(R * scale, 0.945);
+          const ex = Math.cos(a) * v, ey = Math.sin(a) * v * tilt;
+          spark({x, y, vx: ex * Math.cos(rot) - ey * Math.sin(rot), vy: ex * Math.sin(rot) + ey * Math.cos(rot),
+            hue: h, drag: 0.945, g: 0.5, life: rand(70, 85), w: 2.4});
+        }
+      break;
+    }
+    case 'heart':
+      shape(Array.from({length: 130}, (_, i) => {
+        const t = i / 130 * TAU;
+        return [Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t)) / 16];
+      }));
+      break;
+    case 'star': {
+      const pts = [];
+      for (let k = 0; k < 10; k++) {
+        const corner = j => { const a = j / 10 * TAU - Math.PI / 2, m = j % 2 ? 0.45 : 1.05; return [Math.cos(a) * m, Math.sin(a) * m]; };
+        const a = corner(k), b = corner(k + 1);
+        for (let i = 0; i < 14; i++) pts.push([a[0] + (b[0] - a[0]) * i / 14, a[1] + (b[1] - a[1]) * i / 14]);
+      }
+      shape(pts);
+      break;
+    }
+    case 'crackle': sphere(150, {hue: 45, life: rand(55, 75), pop: true}); crackleSound(); break;
+    case 'strobe': sphere(150, {light: 85, sat: 60, life: 130, strobe: true, drag: 0.945, g: 0.6, w: 2.8}); break;
+    case 'cross':
+      for (let i = 0; i < 22; i++) {
+        const a = i / 22 * TAU, v = speed(R * 0.75, 0.955) * rand(0.85, 1.1);
+        spark({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, hue, life: rand(34, 40), split: true, w: 3.5, glitter: 0.3});
+      }
+      break;
+  }
+  afterBurst(x, y, type === 'willow' || type === 'palm' ? 42 : hue, +$('size').value);
+}
+
+function afterBurst(x, y, hue, size) {
+  glows.push({x, y, hue, a: 1});
+  for (let i = 0; i < 7; i++)
+    smoke.push({x: x + rand(-30, 30), y: y + rand(-30, 30), r: rand(20, 45), a: 0.05});
+  spark({x, y, life: 6, w: 22 * size, light: 92, hue, g: 0});
+  boom(Math.min(size, 1.3));
+}
+
+function writeText(r) {
+  const off = document.createElement('canvas'), c = off.getContext('2d');
+  off.width = Math.round(W); off.height = Math.round(H * 0.5);
+  let lines = [r.text];
+  const words = r.text.split(' ');
+  if (W < 700 && words.length > 1) {
+    const mid = Math.ceil(words.length / 2);
+    lines = [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+  }
+  c.font = '900 100px system-ui,sans-serif';
+  const widest = Math.max(...lines.map(l => c.measureText(l).width));
+  const fs = Math.min(100 * W * 0.88 / widest, off.height / (lines.length * 1.15), 150);
+  c.font = `900 ${fs}px system-ui,sans-serif`;
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
+  lines.forEach((l, i) => c.fillText(l, off.width / 2, off.height / 2 + (i - (lines.length - 1) / 2) * fs * 1.1));
+  const data = c.getImageData(0, 0, off.width, off.height).data;
+  const step = Math.max(3, Math.round(fs / 17));
+  const cy = Math.min(H * 0.33, horizon - off.height / 2);
+  for (let py = 0; py < off.height; py += step)
+    for (let px = 0; px < off.width; px += step)
+      if (data[(py * off.width + px) * 4 + 3] > 128)
+        spark({x: r.x, y: r.y, sx: r.x, sy: r.y, tx: px + (W - off.width) / 2, ty: py - off.height / 2 + cy,
+          hue: (r.hue + px / off.width * 90) % 360, life: rand(190, 240), w: Math.max(1.8, step * 0.55), strobe: Math.random() < 0.15});
+  afterBurst(r.x, r.y, r.hue, 1);
+}
+
+/* ---------- update and draw ---------- */
+function update(k) {   // k = elapsed time in 60fps frames
+  simTime += k / 60;
+  while (queue.length && queue[0].at <= simTime) queue.shift().run();
+  const G = gravity(), wind = windForce();
+
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i];
+    r.px = r.x; r.py = r.y;
+    r.vy += r.g * k; r.x += r.vx * k; r.y += r.vy * k;
+    if (Math.random() < 0.9 * k)
+      spark({x: r.x + rand(-2, 2), y: r.y, vx: rand(-0.4, 0.4), vy: rand(0.5, 1.8), hue: rand(30, 50), life: rand(12, 26), w: 1.3, g: 0.6});
+    if (r.vy >= -0.6) { rockets.splice(i, 1); explode(r); }
+  }
+
+  const born = [];
+  let alive = 0;
+  for (const p of sparks) {
+    p.age += k;
+    p.px = p.x; p.py = p.y;
+    if (p.tx !== undefined && p.age < 150) {          // text: fly out, then hang
+      const e = 1 - Math.pow(1 - Math.min(p.age / 55, 1), 3);
+      p.x = p.sx + (p.tx - p.sx) * e;
+      p.y = p.sy + (p.ty - p.sy) * e + Math.max(0, p.age - 60) * 0.06;
+    } else {
+      const d = Math.pow(p.drag, k);
+      p.vx = p.vx * d + wind * p.g * k;
+      p.vy = p.vy * d + G * p.g * k;
+      p.x += p.vx * k; p.y += p.vy * k;
+    }
+    if (p.glitter && Math.random() < p.glitter * k)
+      born.push({x: p.x, y: p.y, vx: rand(-0.25, 0.25), vy: rand(-0.1, 0.5), hue: p.hue, light: 75, life: rand(14, 34), w: 1, g: 0.4});
+    if (p.age < p.life && p.y < H) { sparks[alive++] = p; continue; }
+    if (p.pop)
+      for (let i = 0; i < 3; i++)
+        born.push({x: p.x + rand(-12, 12), y: p.y + rand(-12, 12), hue: 50, light: 92, life: rand(5, 14), w: 2.6, strobe: true});
+    if (p.split) {
+      for (let i = 0; i < 4; i++) {
+        const a = i * TAU / 4 + 0.78;
+        born.push({x: p.x, y: p.y, vx: Math.cos(a) * 3.2, vy: Math.sin(a) * 3.2, hue: (p.hue + 150) % 360, life: rand(30, 45), drag: 0.94, w: 2});
+      }
+      if (Math.random() < 0.25) burstNoise('bandpass', 1500, 0, 0.12, 0.2);
+    }
+  }
+  sparks.length = alive;
+  born.forEach(spark);
+}
+
+function draw(k, now) {
+  // background: sky, twinkling stars, smoke, burst light
+  bctx.drawImage(sky, 0, 0, W, H);
+  bctx.fillStyle = '#fff';
+  for (const s of stars) {
+    bctx.globalAlpha = 0.35 + 0.35 * Math.sin(now / 700 + s.p);
+    bctx.fillRect(s.x, s.y, s.r, s.r);
+  }
+  bctx.globalAlpha = 1;
+  bctx.globalCompositeOperation = 'lighter';
+  glows = glows.filter(g => (g.a -= 0.022 * k) > 0);
+  if (!calm) for (const g of glows.slice(-6)) {
+    const rad = Math.max(W, H) * 0.5;
+    const grad = bctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, rad);
+    grad.addColorStop(0, `hsla(${g.hue},90%,60%,${g.a * 0.22})`);
+    grad.addColorStop(1, 'transparent');
+    bctx.fillStyle = grad; bctx.fillRect(0, 0, W, horizon);
+  }
+  bctx.globalCompositeOperation = 'source-over';
+  smoke = smoke.filter(m => (m.a -= 0.00025 * k) > 0).slice(-120);
+  for (const m of smoke) {
+    m.x += (+$('wind').value * 0.8 + 0.1) * k; m.y -= 0.08 * k; m.r += 0.25 * k;
+    bctx.fillStyle = `rgba(150,160,200,${m.a * 0.5})`;
+    bctx.beginPath(); bctx.arc(m.x, m.y, m.r, 0, TAU); bctx.fill();
+  }
+
+  // fireworks layer: fade old frame to leave trails, then add new light
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = `rgba(0,0,0,${Math.max(0.08, 1 - Math.pow(0.76, k))})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const p of sparks) {
+    if (p.strobe && Math.random() < 0.45) continue;
+    const t = p.age / p.life;
+    const alpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+    if (alpha <= 0) continue;
+    ctx.strokeStyle = `hsla(${p.hue},${p.sat}%,${t < 0.12 ? 90 : p.light}%,${alpha})`;
+    ctx.lineWidth = p.w * (1 - t * 0.4);
+    ctx.beginPath(); ctx.moveTo(p.px ?? p.x, p.py ?? p.y); ctx.lineTo(p.x + 0.1, p.y); ctx.stroke();
+  }
+  for (const r of rockets) {
+    ctx.strokeStyle = '#ffe9b0'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(r.px ?? r.x, r.py ?? r.y); ctx.lineTo(r.x + 0.1, r.y); ctx.stroke();
+  }
+
+  // rippling reflection on the water
+  const depth = H - horizon;
+  for (let y = 0; y < depth; y += 4) {
+    const srcY = horizon - y * 2.6 - 4;
+    if (srcY < 0) break;
+    const shift = Math.sin(now / 300 + y * 0.35) * (1 + y * 0.05);
+    bctx.globalAlpha = 0.38 * (1 - y / depth);
+    bctx.drawImage(fx, 0, srcY * dpr, W * dpr, 4 * dpr, shift, horizon + y, W, 3);
+  }
+  bctx.globalAlpha = 1;
+}
+
+/* ---------- show control ---------- */
+function later(seconds, run) {
+  queue.push({at: simTime + seconds, run});
+  queue.sort((a, b) => a.at - b.at);
+}
+function finale() {
+  for (let i = 0; i < 26; i++) later(i * 0.2 + rand(0, 0.15), () => launch());
+  for (let i = 0; i < 9; i++) later(6 + i * 0.05, () => launch(W * (0.1 + i * 0.1), H * rand(0.16, 0.3), {type: i % 2 ? 'willow' : 'chrys'}));
+}
+function write(text) {
+  text = text.trim();
+  if (text) launch(W / 2, H * 0.33, {text});
+}
+let bannerTimer;
+function banner(text, ms) {
+  clearTimeout(bannerTimer);
+  $('banner').textContent = text;
+  $('banner').classList.add('on');
+  bannerTimer = setTimeout(() => $('banner').classList.remove('on'), ms);
+}
+
+/* ---------- countdown ---------- */
+const start = new Date();
+const newYearsDay = start.getMonth() === 0 && start.getDate() === 1;
+const year = newYearsDay ? start.getFullYear() : start.getFullYear() + 1;
+const midnight = new Date(year, 0, 1).getTime();
+let celebrated = newYearsDay, previewing = false;
+
+function celebrate() {
+  paused = false; $('pause').setAttribute('aria-pressed', false);
+  banner('HAPPY NEW YEAR ' + year + '!', 6000);
+  finale();
+  later(7.5, () => write('HAPPY ' + year));
+}
+function tick() {
+  const left = midnight - Date.now();
+  if (left <= 0) {
+    $('label').textContent = 'It\u2019s here';
+    $('clock').textContent = 'Happy New Year ' + year;
+    if (!celebrated) { celebrated = true; celebrate(); }
+    return;
+  }
+  const s = Math.ceil(left / 1000), pad = n => String(n).padStart(2, '0');
+  const days = Math.floor(s / 86400);
+  $('label').textContent = 'New Year ' + year + ' in';
+  $('clock').textContent = (days ? days + 'd ' : '') + [s / 3600 % 24, s / 60 % 60, s % 60].map(n => pad(Math.floor(n))).join(':');
+  if (s <= 10 && !previewing) banner(String(s), 900);
+}
+setInterval(tick, 250);
+
+/* ---------- input ---------- */
+fx.addEventListener('pointerdown', e => { wakeAudio(); launch(e.clientX, e.clientY); });
+$('launch').onclick = () => { wakeAudio(); launch(); };
+$('finale').onclick = () => { wakeAudio(); finale(); };
+$('auto').onclick = () => {
+  wakeAudio();
+  auto = !auto; $('auto').setAttribute('aria-pressed', auto);
+};
+$('preview').onclick = () => {
+  if (previewing) return;
+  wakeAudio(); previewing = true;
+  let n = 10;
+  const step = () => {
+    if (n) { banner(String(n--), 900); tone(880, 870, 0, 0.15, 0.15); setTimeout(step, 1000); }
+    else { previewing = false; celebrate(); }
+  };
+  step();
+};
+$('gear').onclick = () => {
+  $('settings').hidden = !$('settings').hidden;
+  $('gear').setAttribute('aria-expanded', !$('settings').hidden);
+};
+$('write').onclick = () => {
+  wakeAudio(); write($('msg').value);
+  if (W < 700 && $('msg').value.trim()) $('gear').click();   // uncover the sky on phones
+};
+$('msg').addEventListener('keydown', e => { if (e.key === 'Enter') $('write').click(); });
+$('sound').onclick = () => {
+  soundOn = !soundOn; $('sound').setAttribute('aria-pressed', soundOn);
+  if (soundOn) wakeAudio(); else audio?.suspend();
+};
+$('pause').onclick = () => { paused = !paused; $('pause').setAttribute('aria-pressed', paused); };
+$('clear').onclick = () => {
+  rockets = []; sparks = []; smoke = []; glows = []; queue = [];
+  ctx.clearRect(0, 0, W, H);
+};
+$('full').onclick = () => {
+  const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+  p?.catch(() => {});
+};
+addEventListener('keydown', e => {
+  if (e.target.matches('input,select,button') || e.repeat) return;
+  if (e.code === 'Space') { e.preventDefault(); $('launch').click(); }
+  if (e.key === 'f') $('finale').click();
+  if (e.key === 'a') $('auto').click();
+});
+
+/* ---------- loop ---------- */
+let last = performance.now(), nextAuto = 0;
+function frame(now) {
+  const k = Math.min((now - last) / 16.67, 3) * +$('speed').value;
+  last = now;
+  if (!paused) {
+    if (auto && simTime > nextAuto) {
+      launch();
+      if (Math.random() < 0.25) launch();
+      nextAuto = simTime + rand(0.4, 1.3);
+    }
+    update(k);
+    draw(k, now);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- keep settings across page updates ---------- */
+const KEEP = ['type', 'size', 'wind', 'grav', 'speed', 'msg'];
+function boot(saved) {
+  for (const id of KEEP) if (saved[id] !== undefined) $(id).value = saved[id];
+  resize();
+  tick();
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', resize);
+window.claude?.hot?.snapshot(() => Object.fromEntries(KEEP.map(id => [id, $(id).value])));
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>

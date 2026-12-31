@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Interactive Animated Fireworks</title>
+    <!-- Tailwind CSS for modern responsive layout and glassmorphism styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background: #050816;
+            color: #f8fafc;
+            user-select: none;
+        }
+
+        /* Full-viewport night sky container */
+        .sky-backdrop {
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(180deg, #030510 0%, #090e26 45%, #131b3f 78%, #1e244c 100%);
+            z-index: 0;
+        }
+
+        /* Main interactive canvas */
+        #fireworksCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        /* Subtle silhouetted horizon above the canvas */
+        .horizon-layer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 16vh;
+            min-height: 80px;
+            max-height: 180px;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* Glowing primary launch button */
+        .btn-launch {
+            background: linear-gradient(135deg, #f59e0b 0%, #ef4444 50%, #ec4899 100%);
+            box-shadow: 0 0 24px rgba(239, 68, 68, 0.5), 0 0 48px rgba(236, 72, 153, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+            transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+        }
+
+        .btn-launch:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 0 32px rgba(245, 158, 11, 0.7), 0 0 60px rgba(236, 72, 153, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+            filter: brightness(1.08);
+        }
+
+        .btn-launch:active {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        /* Glassmorphism panel */
+        .glass-panel {
+            background: rgba(10, 14, 34, 0.58);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+        }
+
+        /* Toggle switch styling */
+        .toggle-track {
+            transition: background-color 0.25s ease;
+        }
+        .toggle-thumb {
+            transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        input:checked + .toggle-track {
+            background-color: #f59e0b;
+        }
+        input:checked + .toggle-track .toggle-thumb {
+            transform: translateX(18px);
+        }
+
+        /* Subtle hint fade */
+        .hint-pill {
+            animation: floatHint 3s ease-in-out infinite;
+        }
+        @keyframes floatHint {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+    </style>
+</head>
+<body>
+    <!-- Deep midnight-to-indigo gradient sky -->
+    <div class="sky-backdrop"></div>
+
+    <!-- Fullscreen HiDPI Canvas for stars, rockets, particles, and glow -->
+    <canvas id="fireworksCanvas" aria-label="Interactive Fireworks Night Sky"></canvas>
+
+    <!-- Subtle dark silhouetted horizon (hills & distant skyline) -->
+    <svg class="horizon-layer" viewBox="0 0 1440 200" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- Distant soft hill ridge -->
+        <path d="M0,145 Q180,105 360,138 T720,128 T1080,142 T1440,120 L1440,200 L0,200 Z" fill="#080c1d" opacity="0.85"/>
+        <!-- Subtle distant city skyline silhouette -->
+        <path d="M120,200 V158 H142 V146 H160 V164 H178 V152 H198 V170 H220 V200 Z
+                 M430,200 V154 H448 V140 H464 V154 H486 V162 H506 V200 Z
+                 M960,200 V160 H980 V142 H996 V134 H1014 V148 H1038 V164 H1058 V200 Z
+                 M1240,200 V152 H1262 V144 H1282 V160 H1308 V200 Z" fill="#050814" opacity="0.9"/>
+        <!-- Foreground hill silhouette -->
+        <path d="M0,168 Q260,142 520,170 T1040,162 T1440,154 L1440,200 L0,200 Z" fill="#03050c"/>
+    </svg>
+
+    <!-- Minimal top header hint -->
+    <header class="fixed top-4 inset-x-0 flex justify-center pointer-events-none z-10 px-4">
+        <div class="hint-pill glass-panel rounded-full px-4 py-1.5 text-xs sm:text-sm text-slate-200/90 tracking-wide flex items-center gap-2">
+            <span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span>Click or tap anywhere in the sky to launch</span>
+        </div>
+    </header>
+
+    <!-- Sleek glassmorphism bottom control bar -->
+    <nav class="fixed bottom-4 sm:bottom-6 inset-x-0 z-20 flex justify-center px-3">
+        <div class="glass-panel rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center justify-center gap-2 sm:gap-3 max-w-full">
+            
+            <!-- Primary Button: Launch Fireworks -->
+            <button id="launchBtn"
+                class="btn-launch rounded-xl px-5 sm:px-6 py-2.5 sm:py-3 font-semibold text-sm sm:text-base text-white tracking-wide flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                title="Launch a salvo of 3-5 colorful fireworks">
+                <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+                </svg>
+                <span>Launch Fireworks</span>
+            </button>
+
+            <!-- Secondary: Grand Finale Button -->
+            <button id="finaleBtn"
+                class="rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm font-medium text-amber-200 bg-white/5 hover:bg-white/15 border border-white/10 transition active:scale-95 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                title="Launch a rapid grand finale burst sequence">
+                <svg class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"/>
+                </svg>
+                <span>Grand Finale</span>
+            </button>
+
+            <!-- Secondary: Auto Show Toggle Switch -->
+            <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 cursor-pointer hover:bg-white/10 transition select-none whitespace-nowrap"
+                   title="Automatically launch fireworks continuously">
+                <span class="text-xs sm:text-sm font-medium text-slate-200">Auto Show</span>
+                <div class="relative inline-flex items-center">
+                    <input id="autoShowToggle" type="checkbox" class="sr-only" />
+                    <div class="toggle-track w-9 h-5 bg-slate-600/80 rounded-full p-0.5 flex items-center">
+                        <div class="toggle-thumb w-4 h-4 bg-white rounded-full shadow-md"></div>
+                    </div>
+                </div>
+            </label>
+
+            <!-- Secondary: Sound Mute / Unmute Toggle -->
+            <button id="soundToggle"
+                class="rounded-xl p-2.5 sm:p-3 text-slate-200 bg-white/5 hover:bg-white/15 border border-white/10 transition active:scale-95 cursor-pointer flex items-center justify-center"
+                title="Toggle Sound Effects"
+                aria-label="Toggle Sound Effects">
+                <!-- Volume ON icon -->
+                <svg id="soundOnIcon" class="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <!-- Volume OFF icon (hidden by default) -->
+                <svg id="soundOffIcon" class="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        /**
+         * Interactive Animated Fireworks Application
+         * Single-file HTML5 Canvas + Web Audio API synthesized effects
+         */
+
+        // ==========================================
+        // 1. CANVAS & HiDPI SETUP
+        // ==========================================
+        const canvas = document.getElementById('fireworksCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        // Starfield storage
+        let stars = [];
+
+        function initStars() {
+            const count = Math.floor((width * height) / 7000);
+            stars = [];
+            for (let i = 0; i < Math.min(count, 220); i++) {
+                stars.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height * 0.78, // Keep stars above the horizon
+                    radius: Math.random() * 1.4 + 0.3,
+                    baseAlpha: Math.random() * 0.65 + 0.25,
+                    twinkleSpeed: Math.random() * 0.025 + 0.008,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+            canvas.style.width = `${width}px`;
+            canvas.style.height = `${height}px`;
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            initStars();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // ==========================================
+        // 2. WEB AUDIO API SYNTHESIZED SOUND ENGINE
+        // ==========================================
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.noiseBuffer = null;
+            }
+
+            // Safely initialize AudioContext on first user interaction
+            init() {
+                if (this.ctx) {
+                    if (this.ctx.state === 'suspended') {
+                        this.ctx.resume().catch(() => {});
+                    }
+                    return;
+                }
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                this.ctx = new AudioCtx();
+                this.createNoiseBuffer();
+            }
+
+            createNoiseBuffer() {
+                if (!this.ctx) return;
+                const sampleRate = this.ctx.sampleRate;
+                const bufferSize = sampleRate * 2;
+                const buffer = this.ctx.createBuffer(1, bufferSize, sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                this.noiseBuffer = buffer;
+            }
+
+            setMuted(muted) {
+                this.muted = muted;
+            }
+
+            // Rising rocket whoosh sound
+            playLaunch() {
+                if (this.muted || !this.ctx || !this.noiseBuffer) return;
+                try {
+                    const now = this.ctx.currentTime;
+                    const src = this.ctx.createBufferSource();
+                    src.buffer = this.noiseBuffer;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'bandpass';
+                    filter.frequency.setValueAtTime(320, now);
+                    filter.frequency.exponentialRampToValueAtTime(1400, now + 0.55);
+                    filter.Q.value = 1.8;
+
+                    const gain = this.ctx.createGain();
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.linearRampToValueAtTime(0.09, now + 0.08);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+                    src.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    src.start(now);
+                    src.stop(now + 0.68);
+                } catch (_) {}
+            }
+
+            // Explosion boom + subtle crackle
+            playExplosion(intensity = 1, hasCrackle = false) {
+                if (this.muted || !this.ctx || !this.noiseBuffer) return;
+                try {
+                    const now = this.ctx.currentTime;
+
+                    // Deep thump
+                    const osc = this.ctx.createOscillator();
+                    const oscGain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(120 + Math.random() * 35, now);
+                    osc.frequency.exponentialRampToValueAtTime(32, now + 0.35);
+
+                    oscGain.gain.setValueAtTime(0.2 * intensity, now);
+                    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+
+                    osc.connect(oscGain);
+                    oscGain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.45);
+
+                    // Filtered noise burst
+                    const src = this.ctx.createBufferSource();
+                    src.buffer = this.noiseBuffer;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(1800, now);
+                    filter.frequency.exponentialRampToValueAtTime(220, now + 0.9);
+
+                    const noiseGain = this.ctx.createGain();
+                    noiseGain.gain.setValueAtTime(0.18 * intensity, now);
+                    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+
+                    src.connect(filter);
+                    filter.connect(noiseGain);
+                    noiseGain.connect(this.ctx.destination);
+                    src.start(now);
+                    src.stop(now + 1.0);
+
+                    // Optional crackling pops for strobe/crackle pattern
+                    if (hasCrackle) {
+                        for (let i = 0; i < 6; i++) {
+                            const popTime = now + 0.18 + Math.random() * 0.55;
+                            const popSrc = this.ctx.createBufferSource();
+                            popSrc.buffer = this.noiseBuffer;
+
+                            const popFilter = this.ctx.createBiquadFilter();
+                            popFilter.type = 'highpass';
+                            popFilter.frequency.value = 1800 + Math.random() * 1400;
+
+                            const popGain = this.ctx.createGain();
+                            popGain.gain.setValueAtTime(0.05 * intensity, popTime);
+                            popGain.gain.exponentialRampToValueAtTime(0.001, popTime + 0.045);
+
+                            popSrc.connect(popFilter);
+                            popFilter.connect(popGain);
+                            popGain.connect(this.ctx.destination);
+                            popSrc.start(popTime);
+                            popSrc.stop(popTime + 0.05);
+                        }
+                    }
+                } catch (_) {}
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        // ==========================================
+        // 3. COLOR PALETTES & HELPERS
+        // ==========================================
+        const PALETTES = [
+            ['#ff5e7e', '#ff99ac', '#fff0f3'], // Rose Magenta
+            ['#ffd166', '#ff9f1c', '#fff3b0'], // Golden Amber
+            ['#4cc9f0', '#4895ef', '#caf0f8'], // Electric Cyan
+            ['#80ffdb', '#56cfe1', '#e0fbfc'], // Aqua Mint
+            ['#c77dff', '#9d4edd', '#f3e8ff'], // Violet Spark
+            ['#ff6b35', '#f7c59f', '#ffffff'], // Coral Flame
+            ['#a7f3d0', '#34d399', '#fef08a']  // Emerald Gold
+        ];
+
+        const PATTERNS = ['chrysanthemum', 'willow', 'doubleRing', 'strobe', 'multicolor'];
+
+        const rand = (min, max) => Math.random() * (max - min) + min;
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+        // ==========================================
+        // 4. FIREWORK ENTITIES (Rock, Particle, Glow)
+        // ==========================================
+        const rockets = [];
+        const particles = [];
+        const skyGlows = [];
+
+        class SkyGlow {
+            constructor(x, y, color, radius) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.radius = radius;
+                this.alpha = 0.28;
+                this.decay = 0.012;
+            }
+            update() {
+                this.alpha -= this.decay;
+                this.radius *= 1.015;
+                return this.alpha > 0;
+            }
+            draw(ctx) {
+                ctx.save();
+                const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius);
+                grad.addColorStop(0, this.hexToRgba(this.color, this.alpha));
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            hexToRgba(hex, alpha) {
+                const clean = hex.replace('#', '');
+                const bigint = parseInt(clean, 16);
+                const r = (bigint >> 16) & 255;
+                const g = (bigint >> 8) & 255;
+                const b = bigint & 255;
+                return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+            }
+        }
+
+        class Particle {
+            constructor(x, y, vx, vy, color, options = {}) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.color = color;
+                this.size = options.size ?? rand(1.6, 2.8);
+                this.alpha = 1;
+                this.decay = options.decay ?? rand(0.012, 0.021);
+                this.gravity = options.gravity ?? 0.045;
+                this.drag = options.drag ?? 0.968;
+                this.strobe = options.strobe ?? false;
+                this.strobeSpeed = rand(0.3, 0.8);
+                this.strobePhase = rand(0, Math.PI * 2);
+                this.trail = [];
+                this.maxTrail = options.maxTrail ?? 5;
+            }
+
+            update() {
+                // Record previous position for smooth motion trail
+                this.trail.push({ x: this.x, y: this.y });
+                if (this.trail.length > this.maxTrail) {
+                    this.trail.shift();
+                }
+
+                // Physics: drag & gravity
+                this.vx *= this.drag;
+                this.vy *= this.drag;
+                this.vy += this.gravity;
+
+                this.x += this.vx;
+                this.y += this.vy;
+                this.alpha -= this.decay;
+
+                return this.alpha > 0.01;
+            }
+
+            draw(ctx) {
+                let renderAlpha = Math.max(0, this.alpha);
+                if (this.strobe) {
+                    this.strobePhase += this.strobeSpeed;
+                    renderAlpha *= Math.sin(this.strobePhase) > 0 ? 1 : 0.15;
+                }
+
+                // Draw smooth glowing trail
+                if (this.trail.length > 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+                    for (let i = 1; i < this.trail.length; i++) {
+                        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+                    }
+                    ctx.lineTo(this.x, this.y);
+                    ctx.strokeStyle = this.color;
+                    ctx.globalAlpha = renderAlpha * 0.55;
+                    ctx.lineWidth = this.size * 0.9;
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+                }
+
+                // Draw glowing spark head
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = renderAlpha;
+                ctx.fill();
+
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        class Rocket {
+            constructor(startX, targetX, targetY) {
+                this.x = startX;
+                this.y = height + 10;
+                this.targetX = targetX;
+                this.targetY = targetY;
+
+                // Calculate initial velocity so rocket smoothly decelerates to apex
+                const gravity = 0.09;
+                const dy = Math.max(80, this.y - this.targetY);
+                const dx = this.targetX - this.x;
+
+                this.gravity = gravity;
+                this.vy = -Math.sqrt(2 * gravity * dy) * rand(0.96, 1.04);
+                const timeToApex = Math.abs(this.vy / gravity);
+                this.vx = dx / Math.max(10, timeToApex);
+
+                this.palette = pick(PALETTES);
+                this.color = this.palette[0];
+                this.pattern = pick(PATTERNS);
+                this.trail = [];
+                this.maxTrail = 10;
+                this.exploded = false;
+
+                sound.playLaunch();
+            }
+
+            update() {
+                this.trail.push({ x: this.x, y: this.y });
+                if (this.trail.length > this.maxTrail) {
+                    this.trail.shift();
+                }
+
+                this.vy += this.gravity;
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Emit subtle rising spark tail
+                if (Math.random() < 0.7) {
+                    particles.push(new Particle(
+                        this.x + rand(-1.5, 1.5),
+                        this.y + rand(0, 3),
+                        rand(-0.5, 0.5),
+                        rand(0.4, 1.8),
+                        '#ffd166',
+                        { size: rand(1, 1.8), decay: rand(0.04, 0.07), gravity: 0.04, drag: 0.94, maxTrail: 2 }
+                    ));
+                }
+
+                // Explode near apex or target altitude
+                if (this.vy >= -0.6 || this.y <= this.targetY) {
+                    this.explode();
+                    return false;
+                }
+                return true;
+            }
+
+            draw(ctx) {
+                if (this.trail.length > 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+                    for (let i = 1; i < this.trail.length; i++) {
+                        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+                    }
+                    ctx.strokeStyle = 'rgba(255, 224, 150, 0.7)';
+                    ctx.lineWidth = 2.2;
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+                }
+
+                // Bright rocket tip
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 2.8, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff9db';
+                ctx.fill();
+            }
+
+            explode() {
+                this.exploded = true;
+                skyGlows.push(new SkyGlow(this.x, this.y, this.color, rand(110, 190)));
+
+                const hasCrackle = this.pattern === 'strobe';
+                sound.playExplosion(rand(0.75, 1.1), hasCrackle);
+
+                switch (this.pattern) {
+                    case 'chrysanthemum': {
+                        const count = Math.floor(rand(70, 95));
+                        const baseSpeed = rand(3.5, 6.2);
+                        for (let i = 0; i < count; i++) {
+                            const angle = (Math.PI * 2 * i) / count + rand(-0.08, 0.08);
+                            const speed = baseSpeed * rand(0.65, 1.1);
+                            const color = pick(this.palette);
+                            particles.push(new Particle(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, color, {
+                                size: rand(1.8, 2.8),
+                                decay: rand(0.011, 0.018),
+                                gravity: 0.045,
+                                drag: 0.968,
+                                maxTrail: 6
+                            }));
+                        }
+                        break;
+                    }
+                    case 'willow': {
+                        const count = Math.floor(rand(55, 75));
+                        const baseSpeed = rand(3.0, 5.2);
+                        for (let i = 0; i < count; i++) {
+                            const angle = Math.random() * Math.PI * 2;
+                            const speed = baseSpeed * rand(0.35, 1.05);
+                            particles.push(new Particle(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, pick(['#ffd166', '#ffb703', '#fff3b0']), {
+                                size: rand(1.5, 2.4),
+                                decay: rand(0.007, 0.012),
+                                gravity: 0.075, // Heavy drooping arc
+                                drag: 0.955,
+                                maxTrail: 9
+                            }));
+                        }
+                        break;
+                    }
+                    case 'doubleRing': {
+                        const outerCount = 48;
+                        const innerCount = 28;
+                        const outerSpeed = rand(4.8, 6.2);
+                        const innerSpeed = outerSpeed * 0.55;
+                        for (let i = 0; i < outerCount; i++) {
+                            const angle = (Math.PI * 2 * i) / outerCount;
+                            particles.push(new Particle(this.x, this.y, Math.cos(angle) * outerSpeed, Math.sin(angle) * outerSpeed, this.palette[0], {
+                                size: 2.3,
+                                decay: 0.014,
+                                gravity: 0.032,
+                                drag: 0.97,
+                                maxTrail: 5
+                            }));
+                        }
+                        for (let i = 0; i < innerCount; i++) {
+                            const angle = (Math.PI * 2 * i) / innerCount;
+                            particles.push(new Particle(this.x, this.y, Math.cos(angle) * innerSpeed, Math.sin(angle) * innerSpeed, this.palette[2], {
+                                size: 2.0,
+                                decay: 0.016,
+                                gravity: 0.032,
+                                drag: 0.97,
+                                maxTrail: 4
+                            }));
+                        }
+                        break;
+                    }
+                    case 'strobe': {
+                        const count = Math.floor(rand(65, 85));
+                        const baseSpeed = rand(3.5, 5.8);
+                        for (let i = 0; i < count; i++) {
+                            const angle = Math.random() * Math.PI * 2;
+                            const speed = baseSpeed * rand(0.4, 1.15);
+                            particles.push(new Particle(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, pick(this.palette), {
+                                size: rand(2.0, 3.0),
+                                decay: rand(0.01, 0.016),
+                                gravity: 0.04,
+                                drag: 0.965,
+                                strobe: true,
+                                maxTrail: 4
+                            }));
+                        }
+                        break;
+                    }
+                    case 'multicolor': {
+                        const count = Math.floor(rand(75, 100));
+                        const baseSpeed = rand(3.6, 6.4);
+                        for (let i = 0; i < count; i++) {
+                            const angle = Math.random() * Math.PI * 2;
+                            const speed = baseSpeed * rand(0.35, 1.1);
+                            const color = pick(PALETTES)[0];
+                            particles.push(new Particle(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, color, {
+                                size: rand(1.8, 2.9),
+                                decay: rand(0.012, 0.019),
+                                gravity: 0.045,
+                                drag: 0.967,
+                                maxTrail: 6
+                            }));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        // ==========================================
+        // 5. LAUNCH CONTROLLERS
+        // ==========================================
+        function launchSingle(targetX, targetY) {
+            sound.init();
+            const startX = targetX + rand(-width * 0.12, width * 0.12);
+            const clampedStartX = Math.max(width * 0.08, Math.min(width * 0.92, startX));
+            const clampedTargetY = Math.max(height * 0.1, Math.min(height * 0.52, targetY));
+            rockets.push(new Rocket(clampedStartX, targetX, clampedTargetY));
+        }
+
+        // Launch an immediate salvo of 3-5 colorful fireworks
+        function launchSalvo() {
+            sound.init();
+            const count = Math.floor(rand(3, 6));
+            for (let i = 0; i < count; i++) {
+                setTimeout(() => {
+                    const targetX = rand(width * 0.14, width * 0.86);
+                    const targetY = rand(height * 0.12, height * 0.44);
+                    launchSingle(targetX, targetY);
+                }, i * rand(110, 210));
+            }
+        }
+
+        // Rapid Grand Finale burst sequence
+        let finaleRunning = false;
+        function launchGrandFinale() {
+            sound.init();
+            if (finaleRunning) return;
+            finaleRunning = true;
+            const total = 18;
+            for (let i = 0; i < total; i++) {
+                setTimeout(() => {
+                    const targetX = rand(width * 0.1, width * 0.9);
+                    const targetY = rand(height * 0.1, height * 0.42);
+                    launchSingle(targetX, targetY);
+                    if (i === total - 1) {
+                        setTimeout(() => { finaleRunning = false; }, 1000);
+                    }
+                }, i * rand(120, 190));
+            }
+        }
+
+        // ==========================================
+        // 6. MAIN ANIMATION LOOP
+        // ==========================================
+        let lastTime = 0;
+        let autoShowTimer = null;
+
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+            lastTime = timestamp;
+
+            // Semi-transparent clear creates smooth motion trails while letting the CSS night gradient show through
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.globalCompositeOperation = 'source-over';
+
+            // Render twinkling stars
+            for (let i = 0; i < stars.length; i++) {
+                const s = stars[i];
+                s.phase += s.twinkleSpeed;
+                const alpha = s.baseAlpha + Math.sin(s.phase) * 0.25;
+                ctx.fillStyle = `rgba(240, 246, 255, ${Math.max(0.08, Math.min(1, alpha))})`;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Switch to additive blending for vibrant firework glow
+            ctx.globalCompositeOperation = 'lighter';
+
+            // Update & draw sky illumination glows
+            for (let i = skyGlows.length - 1; i >= 0; i--) {
+                if (!skyGlows[i].update()) {
+                    skyGlows.splice(i, 1);
+                } else {
+                    skyGlows[i].draw(ctx);
+                }
+            }
+
+            // Update & draw rising rockets
+            for (let i = rockets.length - 1; i >= 0; i--) {
+                if (!rockets[i].update()) {
+                    rockets.splice(i, 1);
+                } else {
+                    rockets[i].draw(ctx);
+                }
+            }
+
+            // Update & draw explosion particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                if (!particles[i].update()) {
+                    particles.splice(i, 1);
+                } else {
+                    particles[i].draw(ctx);
+                }
+            }
+
+            ctx.globalCompositeOperation = 'source-over';
+        }
+
+        // ==========================================
+        // 7. EVENT LISTENERS & UI CONTROLS
+        // ==========================================
+        const launchBtn = document.getElementById('launchBtn');
+        const finaleBtn = document.getElementById('finaleBtn');
+        const autoShowToggle = document.getElementById('autoShowToggle');
+        const soundToggle = document.getElementById('soundToggle');
+        const soundOnIcon = document.getElementById('soundOnIcon');
+        const soundOffIcon = document.getElementById('soundOffIcon');
+
+        launchBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            launchSalvo();
+        });
+
+        finaleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            launchGrandFinale();
+        });
+
+        autoShowToggle.addEventListener('change', (e) => {
+            sound.init();
+            if (e.target.checked) {
+                launchSalvo();
+                autoShowTimer = setInterval(() => {
+                    const count = Math.random() < 0.35 ? 2 : 1;
+                    for (let i = 0; i < count; i++) {
+                        setTimeout(() => {
+                            launchSingle(rand(width * 0.14, width * 0.86), rand(height * 0.12, height * 0.44));
+                        }, i * 240);
+                    }
+                }, 1450);
+            } else {
+                clearInterval(autoShowTimer);
+                autoShowTimer = null;
+            }
+        });
+
+        soundToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            sound.init();
+            const isMuted = !sound.muted;
+            sound.setMuted(isMuted);
+            soundOnIcon.classList.toggle('hidden', isMuted);
+            soundOffIcon.classList.toggle('hidden', !isMuted);
+        });
+
+        // Click or tap anywhere on the canvas to launch a firework toward that point
+        function handleCanvasPointer(clientX, clientY) {
+            sound.init();
+            launchSingle(clientX, clientY);
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            handleCanvasPointer(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            if (e.touches.length > 0) {
+                e.preventDefault();
+                const touch = e.touches[0];
+                handleCanvasPointer(touch.clientX, touch.clientY);
+            }
+        }, { passive: false });
+
+        // Start animation loop on window load
+        window.onload = function () {
+            requestAnimationFrame(animate);
+            // Gentle welcome visual burst (silent until user interacts)
+            setTimeout(() => {
+                rockets.push(new Rocket(width * 0.35, width * 0.35, height * 0.28));
+                rockets.push(new Rocket(width * 0.65, width * 0.65, height * 0.25));
+            }, 350);
+        };
+    </script>
+</body>
+</html>
