@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confetti Party</title>
+<meta name="claude:search" content="A playful party page where multicolored confetti pours from the sky. Smash a swinging piñata to reveal a silly fortune, fire party poppers, and drag through the pile to fling confetti around.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#fff6e9;color:#2b1650;font:15px/1.4 system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer}
+header{position:fixed;left:0;right:0;top:0;padding:calc(14px + env(safe-area-inset-top)) 12px 0;text-align:center;pointer-events:none}
+h1{font-size:clamp(30px,8vw,54px);line-height:1;font-weight:900}
+h1 span{display:inline-block}
+#sub{font-weight:600;margin-top:6px}
+#fortune{margin:10px auto 0;max-width:420px;background:#fff;border:3px solid #2b1650;border-radius:16px;padding:10px 16px;font-weight:700;box-shadow:5px 5px 0 #ff4fa0}
+#fortune:empty{display:none}
+</style>
+<canvas id="c" aria-label="Party scene. Tap the piñata to hit it, or drag to fling confetti."></canvas>
+<header>
+  <h1 id="title">Confetti Party</h1>
+  <div id="sub" aria-live="polite">Hit the piñata 5 times to crack it open</div>
+  <div id="fortune" aria-live="polite"></div>
+</header>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:0 10px}
+button{font:700 15px system-ui,sans-serif;color:#2b1650;background:#fff;border:3px solid #2b1650;border-radius:999px;padding:9px 16px;box-shadow:0 4px 0 #2b1650;cursor:pointer}
+button:active{transform:translateY(4px);box-shadow:none}
+button:focus-visible{outline:3px solid #1e90ff;outline-offset:3px}
+button[aria-pressed=true]{background:#ffd23f}
+#pour{background:#ff4fa0;color:#fff;font-size:19px;padding:11px 28px}
+</style>
+<nav>
+  <button id="pour">🎉 Pour confetti</button>
+  <button id="pop">Party poppers</button>
+  <button id="rain" aria-pressed="false">Non-stop rain</button>
+  <button id="shape">Shape: Mix</button>
+  <button id="hit">Hit piñata</button>
+  <button id="sweep">Sweep up</button>
+  <button id="sound" aria-pressed="true">Sound</button>
+</nav>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const pileCv = document.createElement('canvas'), pctx = pileCv.getContext('2d');
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.random() * a.length | 0];
+const TAU = Math.PI * 2;
+const COLORS = ['#ff3b6b','#ff8a00','#ffd23f','#2ecc71','#00c2d1','#1e90ff','#8e5bff','#ff4fa0'];
+const SHAPES = ['Mix','Paper','Dots','Stars','Hearts','Ribbons'];
+const FORTUNES = [
+  'In 2027 your snacks will arrive exactly when you need them.',
+  'A great idea will visit you in the shower. Keep a towel and a pen nearby.',
+  'You will find money in an old pocket. It may be only a little. Celebrate anyway.',
+  'Your phone battery will survive the day. A miracle!',
+  'Someone is about to laugh at your joke, even the bad one.',
+  'This year you finally fold that pile of clothes. Probably. Maybe.',
+  'A small brave step will take you somewhere wonderful.',
+  'You will win an argument with a jar lid.',
+  'Good news is on its way and it knows your address.',
+  'You are officially the life of this party.'
+];
+
+[...$('title').textContent].reduce((h, ch, i) => {
+  const s = document.createElement('span');
+  s.textContent = ch === ' ' ? '\u00a0' : ch; s.style.color = COLORS[i % COLORS.length];
+  h.append(s); return h;
+}, (t => (t.textContent = '', t))($('title')));
+
+let W, H, floorY, dpr, flying = [], settled = [], heights = [], dirty = false;
+let shape = 0, rain = false, soundOn = true, audio;
+const COL = 6;
+const pin = {angle: 0, spin: 0, hits: 0, broken: 0, shake: 0, x: 0, y: 0, r: 60};
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  for (const c of [cv, pileCv]) { c.width = W * dpr; c.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pin.r = Math.min(70, W * 0.16, H * 0.09);
+  floorY = document.querySelector('nav').offsetTop - 6;   // pile rests on top of the buttons
+  for (const p of settled) p.y = Math.min(p.y, floorY);
+  dirty = true;
+}
+
+function beep(freq, to, dur, vol, type = 'triangle') {
+  if (!soundOn) return;
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(audio.destination);
+    o.start(t); o.stop(t + dur);
+  } catch (e) {}
+}
+
+function piece(x, y, vx, vy) {
+  if (flying.length > 1800) return;
+  const kind = shape || (Math.random() < 0.55 ? 1 : 2 + (Math.random() * 4 | 0));
+  flying.push({x, y, vx, vy, kind, color: pick(COLORS), s: rand(6, 12),
+    rot: rand(0, TAU), vr: rand(-0.15, 0.15), flip: rand(0, TAU), vf: rand(0.08, 0.25)});
+}
+
+function drawPiece(c, p) {
+  c.save();
+  c.translate(p.x, p.y);
+  c.rotate(p.rot);
+  c.scale(1, Math.max(0.15, Math.abs(Math.cos(p.flip))));   // paper tumbling
+  c.fillStyle = c.strokeStyle = p.color;
+  const s = p.s;
+  c.beginPath();
+  if (p.kind === 1) c.rect(-s / 2, -s * 0.7, s, s * 1.4);
+  else if (p.kind === 2) c.arc(0, 0, s * 0.6, 0, TAU);
+  else if (p.kind === 3) {
+    for (let i = 0; i < 10; i++) {
+      const a = i * TAU / 10, r = i % 2 ? s * 0.4 : s * 0.95;
+      c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+  } else if (p.kind === 4) {
+    c.moveTo(0, s * 0.8);
+    c.bezierCurveTo(-s * 1.4, -s * 0.2, -s * 0.5, -s, 0, -s * 0.35);
+    c.bezierCurveTo(s * 0.5, -s, s * 1.4, -s * 0.2, 0, s * 0.8);
+  } else {
+    c.lineWidth = 3; c.lineCap = 'round';
+    c.moveTo(-s * 1.5, 0);
+    c.bezierCurveTo(-s / 2, -s, s / 2, s, s * 1.5, 0);
+    c.stroke();
+  }
+  if (p.kind !== 5) c.fill();
+  c.restore();
+}
+
+const pour = (n = 260) => { for (let i = 0; i < n; i++) piece(rand(0, W), rand(-H * 0.7, -10), rand(-1, 1), rand(1, 4)); };
+
+function poppers() {
+  for (const [x, dir] of [[0, 1], [W, -1]])
+    for (let i = 0; i < 130; i++)
+      piece(x, floorY - 20, dir * rand(2, Math.max(9, W / 45)), -rand(6, Math.max(14, H / 45)));
+  beep(400, 60, 0.18, 0.3, 'square');
+}
+
+function hit() {
+  if (pin.broken) return;
+  pin.hits++; pin.shake = 1;
+  pin.spin += (Math.random() < 0.5 ? -1 : 1) * 0.07;
+  beep(220, 70, 0.12, 0.35, 'square');
+  for (let i = 0; i < 18; i++) piece(pin.x + rand(-20, 20), pin.y, rand(-5, 5), rand(-7, 1));
+  if (pin.hits < 5) { $('sub').textContent = `Nice hit! ${5 - pin.hits} more to go`; return; }
+  pin.broken = 1;
+  for (let i = 0; i < 600; i++) {
+    const a = rand(0, TAU), v = rand(1, 13);
+    piece(pin.x, pin.y, Math.cos(a) * v, Math.sin(a) * v - 4);
+  }
+  [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, f, 0.25, 0.2), i * 110));
+  $('sub').textContent = 'CRACK! Your fortune:';
+  $('fortune').textContent = pick(FORTUNES);
+  setTimeout(() => {
+    Object.assign(pin, {hits: 0, broken: 0, spin: 0.05});
+    $('sub').textContent = 'New piñata! Hit it 5 times for another fortune';
+  }, 5000);
+}
+
+function drawPinata() {
+  const len = Math.max(H * 0.42, 250);
+  pin.x = W / 2 + Math.sin(pin.angle) * len;
+  pin.y = Math.cos(pin.angle) * len;
+  if (pin.broken) return;
+  ctx.strokeStyle = '#2b1650'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(pin.x, pin.y); ctx.stroke();
+  const r = pin.r;
+  ctx.save();
+  ctx.translate(pin.x + rand(-6, 6) * pin.shake, pin.y);
+  ctx.rotate(-pin.angle);
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 7; i++) {             // seven cones
+    const a = i * TAU / 7 - Math.PI / 2;
+    ctx.fillStyle = COLORS[i];
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a - 0.35) * r * 0.8, Math.sin(a - 0.35) * r * 0.8);
+    ctx.lineTo(Math.cos(a) * r * 1.55, Math.sin(a) * r * 1.55);
+    ctx.lineTo(Math.cos(a + 0.35) * r * 0.8, Math.sin(a + 0.35) * r * 0.8);
+    ctx.fill(); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.save(); ctx.clip();
+  for (let i = 7; i >= 0; i--) {            // fringed paper stripes
+    const y = -r + i * r / 4;
+    ctx.fillStyle = COLORS[(i * 3) % 8];
+    ctx.fillRect(-r, y, r * 2, r / 4);
+    for (let x = -r; x < r; x += 10) {
+      ctx.beginPath(); ctx.moveTo(x, y + r / 4); ctx.lineTo(x + 5, y + r / 4 + 7); ctx.lineTo(x + 10, y + r / 4); ctx.fill();
+    }
+  }
+  ctx.restore(); ctx.stroke();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;   // cracks
+  for (let i = 0; i < pin.hits; i++) {
+    const a = i * 2.3;
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    for (let j = 1; j <= 4; j++) ctx.lineTo(Math.cos(a + (j % 2 ? 0.25 : -0.25)) * r * j / 4, Math.sin(a + (j % 2 ? 0.25 : -0.25)) * r * j / 4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function redrawPile() {
+  pctx.clearRect(0, 0, W, H);
+  heights = new Array(Math.ceil(W / COL)).fill(0);
+  for (const p of settled) {
+    drawPiece(pctx, p);
+    const i = p.x / COL | 0;
+    heights[i] = Math.max(heights[i] || 0, floorY - p.y);
+  }
+  dirty = false;
+}
+
+function land(p) {
+  settled.push(p);
+  drawPiece(pctx, p);
+  const i = p.x / COL | 0;
+  for (let d = -1; d <= 1; d++)
+    heights[i + d] = Math.min(H * 0.18, (heights[i + d] || 0) + (d ? 0.6 : 1.8));
+  if (settled.length > 3000) { settled.splice(0, 400); dirty = true; }
+}
+
+function step(k) {
+  pin.spin += -Math.sin(pin.angle) * 0.0018 * k;
+  pin.spin *= Math.pow(0.992, k);
+  pin.angle += pin.spin * k;
+  pin.shake = Math.max(0, pin.shake - 0.06 * k);
+  if (rain) for (let i = 0; i < 5; i++) piece(rand(0, W), -15, rand(-1, 1), rand(1, 3));
+
+  let n = 0;
+  for (const p of flying) {
+    p.vx *= Math.pow(0.97, k);
+    p.vy = p.vy * Math.pow(0.97, k) + 0.2 * k;
+    if (p.vy > 3.2) p.vy = 3.2;                        // air holds paper back
+    p.x += (p.vx + Math.sin(p.flip * 0.6) * 0.8) * k;  // flutter
+    p.y += p.vy * k;
+    p.rot += p.vr * k; p.flip += p.vf * k;
+    if (p.x < 0 || p.x > W) { p.x = Math.min(W, Math.max(0, p.x)); p.vx *= -0.5; }
+    if (p.vy > 0 && p.y >= floorY - 4 - (heights[p.x / COL | 0] || 0)) land(p);
+    else flying[n++] = p;
+  }
+  flying.length = n;
+}
+
+// Dragging through confetti flings it back into the air
+function fling(x, y, dx, dy) {
+  const near = p => Math.hypot(p.x - x, p.y - y) < 50;
+  const push = p => { p.vx = dx * 0.4 + rand(-2, 2); p.vy = Math.min(dy * 0.4, 0) - rand(3, 8); };
+  flying.filter(near).forEach(push);
+  settled = settled.filter(p => {
+    if (!near(p)) return true;
+    push(p); flying.push(p); dirty = true;
+    return false;
+  });
+}
+
+let prev = null;
+cv.addEventListener('pointerdown', e => {
+  prev = e;
+  cv.setPointerCapture(e.pointerId);
+  if (!pin.broken && Math.hypot(e.clientX - pin.x, e.clientY - pin.y) < pin.r * 1.5) hit();
+  else for (let i = 0; i < 25; i++) piece(e.clientX, e.clientY, rand(-6, 6), rand(-8, 2));
+});
+cv.addEventListener('pointermove', e => {
+  if (!prev) return;
+  fling(e.clientX, e.clientY, e.clientX - prev.clientX, e.clientY - prev.clientY);
+  prev = e;
+});
+cv.addEventListener('pointerup', () => prev = null);
+cv.addEventListener('pointercancel', () => prev = null);
+
+$('pour').onclick = () => { pour(); beep(300, 900, 0.3, 0.2); };
+$('pop').onclick = poppers;
+$('hit').onclick = hit;
+$('rain').onclick = () => { rain = !rain; $('rain').setAttribute('aria-pressed', rain); };
+$('shape').onclick = () => { shape = (shape + 1) % SHAPES.length; $('shape').textContent = 'Shape: ' + SHAPES[shape]; pour(80); };
+$('sweep').onclick = () => {
+  rain = false; $('rain').setAttribute('aria-pressed', false);
+  flying = []; settled = []; dirty = true; $('fortune').textContent = '';
+  beep(900, 200, 0.35, 0.15, 'sine');
+};
+$('sound').onclick = () => { soundOn = !soundOn; $('sound').setAttribute('aria-pressed', soundOn); };
+
+let last = performance.now();
+function frame(now) {
+  const k = Math.min((now - last) / 16.67, 3);
+  last = now;
+  step(k);
+  if (dirty) redrawPile();
+  ctx.clearRect(0, 0, W, H);
+  drawPinata();
+  ctx.drawImage(pileCv, 0, 0, W, H);
+  for (const p of flying) drawPiece(ctx, p);
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', resize);
+resize(); redrawPile();
+if (!matchMedia('(prefers-reduced-motion:reduce)').matches) pour(140);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
